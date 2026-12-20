@@ -49,6 +49,8 @@ class ThirstyTest(unittest.TestCase):
     def test_thirsty_at(self):
         cases = [
             ("too few", [(0, 80)], None),
+            ("too short", [(0, 76), (15 * 60, 75.7)], None),
+            ("dry but short", [(0, 35), (60, 25)], 60),
             ("already dry", [(0, 40), (DAY, 20)], DAY),
             ("rising", [(0, 40), (DAY, 50)], None),
             ("falling 10 per day", [(0, 80), (DAY, 70), (2 * DAY, 60)], 5 * DAY),
