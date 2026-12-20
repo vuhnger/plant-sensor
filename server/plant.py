@@ -18,6 +18,7 @@ SOAKED = 90
 STALE_SECONDS = 3600
 WATERING_JUMP = 20
 BUCKET_SECONDS = 900
+MIN_FIT_SECONDS = 6 * 3600
 HISTORY_SECONDS = 7 * 24 * 3600
 MAX_BODY_BYTES = 1024
 PAGE = Path(__file__).with_name("static") / "index.html"
@@ -60,6 +61,8 @@ def thirsty_at(readings):
     last_at, moisture = recent[-1]
     if moisture < DRY:
         return last_at
+    if last_at - recent[0][0] < MIN_FIT_SECONDS:
+        return None
     mean_t = sum(t for t, _ in recent) / len(recent)
     mean_m = sum(m for _, m in recent) / len(recent)
     spread = sum((t - mean_t) ** 2 for t, _ in recent)
