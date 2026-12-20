@@ -1,0 +1,110 @@
+substitutions:
+  version: dev
+
+esphome:
+  name: plant-sensor
+  friendly_name: Plant sensor
+  project:
+    name: vuhnger.plant-sensor
+    version: ${version}
+
+esp32:
+  board: esp32dev
+
+logger:
+
+wifi:
+  ap:
+    ssid: Plant sensor setup
+    password: !secret setup_hotspot_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+  - platform: http_request
+
+http_request:
+  timeout: 10s
+
+update:
+  - platform: http_request
+    id: firmware
+    name: Firmware
+    source: !secret plant_firmware_source
+    update_interval: 1h
+    on_update_available:
+      - update.perform: firmware
+
+interval:
+  - interval: 15min
+    then:
+      - if:
+          condition:
+            lambda: "return !isnan(id(soil_moisture).state);"
+          then:
+            - http_request.post:
+                url: !secret plant_ingest_url
+                request_headers:
+                  Authorization: !secret plant_ingest_auth
+                json: !lambda |-
+                  root["moisture"] = id(soil_moisture).state;
+
+sensor:
+  - platform: adc
+    id: soil_moisture
+    name: Soil moisture
+    pin: GPIO34
+    attenuation: auto
+    update_interval: 5s
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    on_raw_value:
+      - logger.log:
+          format: "Soil sensor voltage: %.3f V"
+          args: [x]
+    filters:
+      - median:
+          window_size: 5
+          send_every: 5
+      - lambda: "return (x < 0.9 || x > 2.6) ? NAN : x;"
+      - calibrate_linear:
+          - 2.24 -> 0.0
+          - 1.06 -> 100.0
+      - clamp:
+          min_value: 0
+          max_value: 100
+
+binary_sensor:
+  - platform: analog_threshold
+    id: soil_wet
+    name: Soil wet
+    sensor_id: soil_moisture
+    threshold:
+      upper: 60
+      lower: 30
+    filters:
+      - delayed_on_off: 10min
+    on_state_change:
+      - if:
+          condition:
+            lambda: "return x_previous.has_value() && x.has_value() && *x_previous != *x;"
+          then:
+            - if:
+                condition:
+                  lambda: "return !*x;"
+                then:
+                  - http_request.post:
+                      url: !secret ntfy_url
+                      request_headers:
+                        Title: Water the plant
+                        Tags: potted_plant
+                      body: "The soil is dry. Time to water the plant."
+                else:
+                  - http_request.post:
+                      url: !secret ntfy_url
+                      request_headers:
+                        Title: Plant watered
+                        Tags: droplet
+                      body: "The soil is wet again. Thanks for watering."

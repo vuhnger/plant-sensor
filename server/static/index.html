@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#d9f2df">
+<title>Mini monstera</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%231f6b37' d='M7 7h2v3H7z'/%3E%3Cpath fill='%233fb45c' d='M2 3h4v1h1v3H6v1H3V7H2V6h1V5H2zM10 2h3v1h1v3h-1v1h-3V6H9V3h1zM6 1h4v2H9v1H7V3H6z'/%3E%3Cpath fill='%231f6b37' d='M4 5h1v1H4zM11 4h1v1h-1z'/%3E%3Cpath fill='%23e07a4c' d='M3 10h10v1H3z'/%3E%3Cpath fill='%23c8643b' d='M4 11h8v1h-1v2h-1v1H6v-1H5v-2H4z'/%3E%3Cpath fill='%233b1d10' d='M6 12h1v1H6zM9 12h1v1H9z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#18231b,#eef3ee);--soft:light-dark(#4d5b50,#b2c0b4);--card:light-dark(#ffffffcc,#0f1712cc);--sky:#d9f2df;--accent:#2f8f4e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;transition:background .4s}
+@media (prefers-reduced-motion:reduce){body{transition:none}}
+main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{font:700 22px/1.1 "Pixelify Sans",sans-serif;margin:0}
+.ago{color:var(--soft);font-size:14px}
+.stage{display:grid;place-items:center;margin:12px 0 4px}
+canvas{width:min(78vw,340px);aspect-ratio:1;image-rendering:pixelated}
+.mood{font:700 34px/1.05 "Pixelify Sans",sans-serif;text-align:center;margin:4px 0 18px}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-top:12px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.big{font:700 44px/1 "Pixelify Sans",sans-serif}
+.bar{height:14px;background:light-dark(#00000014,#ffffff1f);border-radius:7px;margin-top:10px;position:relative;overflow:hidden}
+.fill{height:100%;background:var(--accent);border-radius:7px;width:0}
+.mark{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.35}
+.facts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}
+.facts div{background:var(--card);border-radius:14px;padding:14px}
+.facts b{display:block;font:700 22px "Pixelify Sans",sans-serif}
+.facts span{color:var(--soft);font-size:14px}
+svg{width:100%;height:auto;display:block}
+.k{font-size:13px;color:var(--soft)}
+.error{color:#b3261e;text-align:center;font-size:14px;min-height:1.5em}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Mini monstera</h1><span class="ago" id="ago">loading</span></header>
+<div class="stage"><canvas id="plant" width="48" height="48" role="img" aria-label="Pixel-art monstera in a pot"></canvas></div>
+<p class="mood" id="mood">...</p>
+<section class="card">
+<div class="row"><span>Soil moisture</span><span class="big" id="pct">--</span></div>
+<div class="bar"><div class="fill" id="fill"></div><span class="mark" style="left:30%"></span><span class="mark" style="left:60%"></span></div>
+</section>
+<div class="facts">
+<div><b id="watered">--</b><span>since watering</span></div>
+<div><b id="next">--</b><span>until thirsty</span></div>
+</div>
+<section class="card">
+<div class="row"><span>Last 7 days</span><span class="k">moisture %</span></div>
+<svg id="chart" viewBox="0 0 320 110" role="img" aria-label="Soil moisture over the last seven days"></svg>
+</section>
+<p class="error" id="error"></p>
+</main>
+<script>
+{
+const moods={
+  thirsty:{label:"Thirsty",sky:"#f3e2b3",skyNight:"#3a2f17",accent:"#c98a1b",leaf:"#8fae3c",dark:"#5f7a22",droop:1,face:"sad"},
+  okay:{label:"Okay",sky:"#e3eedc",skyNight:"#1d2a1c",accent:"#5a9a3e",leaf:"#4fa85a",dark:"#2c6b38",droop:.35,face:"meh"},
+  happy:{label:"Happy",sky:"#d9f2df",skyNight:"#12291a",accent:"#2f8f4e",leaf:"#3fb45c",dark:"#1f6b37",droop:0,face:"smile"},
+  soaked:{label:"Soaked",sky:"#d6e7f7",skyNight:"#132235",accent:"#2f6fb4",leaf:"#36a35a",dark:"#1d6235",droop:.2,face:"worried"},
+  offline:{label:"Asleep",sky:"#d7dbe4",skyNight:"#151a26",accent:"#6b7488",leaf:"#5f8f6a",dark:"#3b5a43",droop:.15,face:"sleep"}
+};
+const canvas=document.getElementById("plant"),ctx=canvas.getContext("2d");
+const night=matchMedia("(prefers-color-scheme: dark)");
+const $=id=>document.getElementById(id);
+
+function dot(x,y,c){ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),1,1)}
+
+function line(x0,y0,x1,y1,c){
+  const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0));
+  for(let i=0;i<=n;i++)dot(x0+(x1-x0)*i/n,y0+(y1-y0)*i/n,c);
+}
+
+function leaf(cx,cy,r,tilt,m){
+  const cos=Math.cos(tilt),sin=Math.sin(tilt);
+  for(let y=Math.floor(cy-r-1);y<=cy+r+1;y++)for(let x=Math.floor(cx-r-1);x<=cx+r+1;x++){
+    const dx=x-cx,dy=y-cy,u=dx*cos+dy*sin,v=-dx*sin+dy*cos;
+    const d=Math.hypot(u/r,v/(r*.82));
+    if(d>1)continue;
+    const a=Math.atan2(v,u)*180/Math.PI;
+    if(v>r*.45&&Math.abs(u)<1.2)continue;
+    if(d>.5&&Math.abs(((a+360)%36)-18)<3.2)continue;
+    const edge=d>.82,rib=Math.abs(u)<.6&&v<r*.4;
+    dot(x,y,rib||edge?m.dark:m.leaf);
+  }
+}
+
+function face(kind){
+  const ink="#3b1d10",eyeY=38;
+  if(kind==="sleep"){line(19,eyeY,21,eyeY,ink);line(26,eyeY,28,eyeY,ink);line(23,41,24,41,ink);return}
+  dot(20,eyeY,ink);dot(27,eyeY,ink);
+  if(kind!=="sad")dot(20,eyeY-1,"#fff7");
+  if(kind==="smile"){dot(22,41,ink);dot(23,42,ink);dot(24,42,ink);dot(25,41,ink);dot(18,40,"#e98a8a");dot(29,40,"#e98a8a")}
+  if(kind==="meh")line(22,41,25,41,ink);
+  if(kind==="sad"){dot(22,42,ink);dot(23,41,ink);dot(24,41,ink);dot(25,42,ink);dot(19,eyeY+1,"#6fb7ff")}
+  if(kind==="worried"){dot(22,41,ink);dot(23,42,ink);dot(24,41,ink);dot(25,42,ink);line(19,eyeY-2,21,eyeY-3,ink);line(26,eyeY-3,28,eyeY-2,ink)}
+}
+
+function extras(kind){
+  if(kind==="soaked")for(const[x,y]of[[10,30],[38,28],[8,36],[40,35]]){dot(x,y,"#4a9be8");dot(x,y+1,"#4a9be8");dot(x,y-1,"#9fd0ff")}
+  if(kind==="happy")for(const[x,y]of[[7,8],[41,6],[43,20]]){dot(x,y,"#ffd23f");dot(x-1,y,"#ffd23f");dot(x+1,y,"#ffd23f");dot(x,y-1,"#ffd23f");dot(x,y+1,"#ffd23f")}
+  if(kind==="offline"){const z="#6b7488";line(36,8,39,8,z);line(39,8,36,11,z);line(36,11,39,11,z);line(41,3,43,3,z);line(43,3,41,5,z);line(41,5,43,5,z)}
+  if(kind==="thirsty")for(const[x,y]of[[13,44],[15,45],[33,45]])dot(x,y,"#d6b36a");
+}
+
+function drawPlant(key){
+  const m=moods[key],dr=m.droop;
+  ctx.clearRect(0,0,48,48);
+  const leaves=[
+    {x:14,y:15+dr*7,r:8,t:-.5-dr*.6},
+    {x:33,y:13+dr*7,r:9,t:.45+dr*.6},
+    {x:24,y:8+dr*6,r:7,t:0},
+    {x:19,y:24+dr*4,r:5.5,t:-.3-dr*.5},
+    {x:30,y:24+dr*4,r:5,t:.35+dr*.5}
+  ];
+  for(const l of leaves)line(24,32,l.x,l.y+l.r*.5,m.dark);
+  for(const l of leaves)leaf(l.x,l.y,l.r,l.t,m);
+  for(let y=31;y<=33;y++)line(12,y,35,y,y===31?"#e07a4c":"#c8643b");
+  for(let y=34;y<=45;y++){const inset=Math.floor((y-34)/4);line(14+inset,y,33-inset,y,y===45?"#9c4a29":"#c8643b")}
+  line(13,30,34,30,key==="thirsty"?"#a9825a":"#5a3a22");
+  face(m.face);
+  extras(key);
+}
+
+function drawChart(history,now){
+  const svg=$("chart"),w=320,h=110,pad=6,start=now-7*86400;
+  const x=t=>pad+(t-start)/(now-start)*(w-2*pad);
+  const y=p=>h-pad-(p/100)*(h-2*pad);
+  const points=history.map(([t,m])=>`${x(t).toFixed(1)},${y(m).toFixed(1)}`).join(" ");
+  svg.innerHTML=`
+  <rect x="0" y="${y(60)}" width="${w}" height="${y(30)-y(60)}" fill="currentColor" opacity=".06"/>
+  <polyline points="${points}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/>
+  <text x="${w-pad}" y="${y(60)-4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">60%</text>
+  <text x="${w-pad}" y="${y(30)+13}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">30%</text>`;
+}
+
+function span(seconds){
+  if(seconds<90)return"1 min";
+  if(seconds<5400)return`${Math.round(seconds/60)} min`;
+  if(seconds<129600)return`${Math.round(seconds/3600)} h`;
+  return`${Math.round(seconds/86400)} days`;
+}
+
+function render(s){
+  const m=moods[s.mood],dark=night.matches;
+  document.body.style.setProperty("--sky",dark?m.skyNight:m.sky);
+  document.body.style.setProperty("--accent",m.accent);
+  document.querySelector("meta[name=theme-color]").content=dark?m.skyNight:m.sky;
+  $("mood").textContent=m.label;
+  $("pct").textContent=s.moisture===null?"--":`${Math.round(s.moisture)}%`;
+  $("fill").style.width=`${s.moisture??0}%`;
+  $("ago").textContent=s.readAt===null?"no readings yet":`read ${span(s.now-s.readAt)} ago`;
+  $("watered").textContent=s.wateredAt===null?"--":s.now-s.wateredAt<43200?"today":span(s.now-s.wateredAt);
+  $("next").textContent=s.thirstyAt===null?"--":s.thirstyAt<=s.now?"now":`~${span(s.thirstyAt-s.now)}`;
+  drawPlant(s.mood);
+  drawChart(s.history,s.now);
+}
+
+let latest=null;
+async function refresh(){
+  try{
+    const response=await fetch("/api/state",{cache:"no-store"});
+    if(!response.ok)throw new Error(response.status);
+    latest=await response.json();
+    render(latest);
+    $("error").textContent="";
+  }catch{
+    $("error").textContent="Can't reach the plant server.";
+  }
+}
+
+night.addEventListener("change",()=>latest&&render(latest));
+document.addEventListener("visibilitychange",()=>document.visibilityState==="visible"&&refresh());
+setInterval(refresh,60000);
+refresh();
+}
+</script>
+</body>
+</html>
