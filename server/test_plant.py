@@ -74,7 +74,7 @@ class ServerTest(unittest.TestCase):
         (Path(self.folder.name) / "outside.txt").write_text("outside")
         self.clock = [1_000_000.0]
         self.ui, self.ingest = plant.servers(
-            store, self.TOKEN, ("127.0.0.1", 0), ("127.0.0.1", 0), lambda: self.clock[0], firmware
+            store, self.TOKEN, ("127.0.0.1", 0), ("127.0.0.1", 0), lambda: self.clock[0], firmware, "Fern & <co>"
         )
         for server in (self.ui, self.ingest):
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -210,6 +210,9 @@ class ServerTest(unittest.TestCase):
         code, body = self.send(self.ui, "/")
         self.assertEqual(code, 200)
         self.assertIn(b"<canvas", body)
+        self.assertIn(b"<title>Fern &amp; &lt;co&gt;</title>", body)
+        self.assertIn(b"<h1>Fern &amp; &lt;co&gt;</h1>", body)
+        self.assertNotIn(b"{{name}}", body)
 
 
 if __name__ == "__main__":

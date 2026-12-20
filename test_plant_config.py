@@ -156,18 +156,25 @@ class PlantConfig(unittest.TestCase):
         [soil] = components_of(config, "sensor", "adc")
         steps = [next(iter(f)) for f in soil["filters"]]
         self.assertLess(steps.index("lambda"), steps.index("calibrate_linear"))
+        self.assertNotIn("median", steps)
+        self.assertEqual(soil["update_interval"], "1s")
         [check] = [f["lambda"] for f in soil["filters"] if "lambda" in f]
-        self.assertIn("x < 0.9", check)
-        self.assertIn("x > 2.6", check)
-        self.assertIn("NAN", check)
+        for fragment in ["window.size() < 10", "spread > 0.15", "middle < 0.9", "middle > 2.6", "NAN"]:
+            with self.subTest(fragment):
+                self.assertIn(fragment, check)
 
     def test_ingest(self):
         config = load_config()
         intervals = [entry for entry in config.get("interval", []) if entry.get("interval") == "15min"]
         self.assertEqual(len(intervals), 1, "expected one 15min reading upload")
-        automation = json.dumps(intervals[0]["then"])
+        self.assertIn("upload_reading", json.dumps(intervals[0]["then"]))
+        boot = json.dumps(config["esphome"]["on_boot"])
+        self.assertIn("upload_reading", boot)
+        self.assertIn('"delay": "90s"', boot)
+        [script] = [entry for entry in config.get("script", []) if entry.get("id") == "upload_reading"]
+        automation = json.dumps(script["then"])
         self.assertIn("isnan", automation, "upload must skip missing readings")
-        [post] = list(collect_http_posts(intervals[0]["then"]))
+        [post] = list(collect_http_posts(script["then"]))
         self.assertEqual(post["url"], read_secret("plant_ingest_url"))
         self.assertEqual(post["request_headers"]["Authorization"], read_secret("plant_ingest_auth"))
         self.assertIn('root["moisture"] = id(soil_moisture).state;', post["json"])

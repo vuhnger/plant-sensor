@@ -5,8 +5,13 @@ esphome:
   name: plant-sensor
   friendly_name: Plant sensor
   project:
-    name: vuhnger.plant-sensor
+    name: plant-sensor.firmware
     version: ${version}
+  on_boot:
+    priority: -100
+    then:
+      - delay: 90s
+      - script.execute: upload_reading
 
 esp32:
   board: esp32dev
@@ -37,8 +42,8 @@ update:
     on_update_available:
       - update.perform: firmware
 
-interval:
-  - interval: 15min
+script:
+  - id: upload_reading
     then:
       - if:
           condition:
@@ -51,13 +56,18 @@ interval:
                 json: !lambda |-
                   root["moisture"] = id(soil_moisture).state;
 
+interval:
+  - interval: 15min
+    then:
+      - script.execute: upload_reading
+
 sensor:
   - platform: adc
     id: soil_moisture
     name: Soil moisture
     pin: GPIO34
     attenuation: auto
-    update_interval: 5s
+    update_interval: 1s
     unit_of_measurement: "%"
     accuracy_decimals: 0
     on_raw_value:
@@ -65,10 +75,17 @@ sensor:
           format: "Soil sensor voltage: %.3f V"
           args: [x]
     filters:
-      - median:
-          window_size: 5
-          send_every: 5
-      - lambda: "return (x < 0.9 || x > 2.6) ? NAN : x;"
+      - lambda: |-
+          static std::vector<float> window;
+          window.push_back(x);
+          if (window.size() < 10) return {};
+          auto [low, high] = std::minmax_element(window.begin(), window.end());
+          float spread = *high - *low;
+          std::nth_element(window.begin(), window.begin() + 5, window.end());
+          float middle = window[5];
+          window.clear();
+          if (spread > 0.15 || middle < 0.9 || middle > 2.6) return NAN;
+          return middle;
       - calibrate_linear:
           - 2.24 -> 0.0
           - 1.06 -> 100.0
