@@ -37,6 +37,8 @@ class WateredTest(unittest.TestCase):
             ("small rise", [(0, 40), (HOUR, 55)], None),
             ("one watering", [(0, 30), (HOUR, 28), (2 * HOUR, 85), (3 * HOUR, 84)], 2 * HOUR),
             ("latest wins", [(0, 20), (HOUR, 80), (2 * HOUR, 25), (3 * HOUR, 90)], 3 * HOUR),
+            ("gradual", [(0, 30), (60, 38), (120, 46), (180, 54), (240, 60)], 180),
+            ("slow drift", [(0, 30), (HOUR, 40), (2 * HOUR, 35), (3 * HOUR, 45)], None),
         ]
         for name, readings, expected in cases:
             with self.subTest(name):
@@ -170,6 +172,17 @@ class ServerTest(unittest.TestCase):
         self.clock[0] = 1_000_000.0
         _, body = self.send(self.ui, "/api/state")
         self.assertEqual([point[1] for point in json.loads(body)["history"]], [70])
+
+    def test_state_buckets(self):
+        start = 992_700.0
+        for minute, moisture in [(0, 50), (5, 51), (14, 52), (15, 60), (29, 61), (61, 70)]:
+            self.clock[0] = start + minute * 60
+            self.send(self.ingest, "/readings", "POST", {"moisture": moisture}, self.TOKEN)
+        self.clock[0] = 1_000_000.0
+        _, body = self.send(self.ui, "/api/state")
+        state = json.loads(body)
+        self.assertEqual(state["moisture"], 70)
+        self.assertEqual([point[1] for point in state["history"]], [52, 61, 70])
 
     def test_firmware_auth(self):
         def basic(user, password):

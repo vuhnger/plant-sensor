@@ -17,6 +17,7 @@ WET = 60
 SOAKED = 90
 STALE_SECONDS = 3600
 WATERING_JUMP = 20
+BUCKET_SECONDS = 900
 HISTORY_SECONDS = 7 * 24 * 3600
 MAX_BODY_BYTES = 1024
 PAGE = Path(__file__).with_name("static") / "index.html"
@@ -36,11 +37,19 @@ def mood(moisture, age):
 
 
 def watered_at(readings):
-    watered = None
-    for (_, before), (at, after) in zip(readings, readings[1:]):
-        if after - before >= WATERING_JUMP:
-            watered = at
+    watered, low = None, None
+    for at, moisture in readings:
+        if low is not None and moisture - low >= WATERING_JUMP:
+            watered, low = at, moisture
+        low = moisture if low is None else min(low, moisture)
     return watered
+
+
+def buckets(readings):
+    latest = {}
+    for at, moisture in readings:
+        latest[at // BUCKET_SECONDS] = [at, moisture]
+    return list(latest.values())
 
 
 def thirsty_at(readings):
@@ -87,7 +96,7 @@ def state(store, now):
         "wateredAt": watered_at(readings),
         "thirstyAt": thirsty_at(readings),
         "now": now,
-        "history": readings,
+        "history": buckets(readings),
     }
 
 

@@ -57,7 +57,7 @@ script:
                   root["moisture"] = id(soil_moisture).state;
 
 interval:
-  - interval: 15min
+  - interval: 1min
     then:
       - script.execute: upload_reading
 
@@ -93,6 +93,11 @@ sensor:
           min_value: 0
           max_value: 100
 
+output:
+  - platform: gpio
+    id: led
+    pin: GPIO2
+
 binary_sensor:
   - platform: analog_threshold
     id: soil_wet
@@ -103,6 +108,10 @@ binary_sensor:
       lower: 30
     filters:
       - delayed_on_off: 10min
+    on_release:
+      - output.turn_on: led
+    on_press:
+      - output.turn_off: led
     on_state_change:
       - if:
           condition:
