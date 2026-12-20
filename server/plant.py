@@ -1,6 +1,7 @@
 import base64
 import binascii
 import hmac
+import html
 import json
 import re
 import os
@@ -125,7 +126,8 @@ class Handler(BaseHTTPRequestHandler):
 class PageHandler(Handler):
     def do_GET(self):
         if self.path == "/":
-            self.reply(HTTPStatus.OK, PAGE.read_bytes(), "text/html; charset=utf-8")
+            page = PAGE.read_text().replace("{{name}}", html.escape(self.server.name))
+            self.reply(HTTPStatus.OK, page.encode(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
             body = json.dumps(state(self.server.store, self.server.clock())).encode()
             self.reply(HTTPStatus.OK, body)
@@ -174,10 +176,10 @@ class IngestHandler(Handler):
         self.reply(HTTPStatus.NO_CONTENT)
 
 
-def servers(store, token, ui_address, ingest_address, clock=time.time, firmware=Path("firmware")):
+def servers(store, token, ui_address, ingest_address, clock=time.time, firmware=Path("firmware"), name="Plant"):
     pair = ThreadingHTTPServer(ui_address, PageHandler), ThreadingHTTPServer(ingest_address, IngestHandler)
     for server in pair:
-        server.store, server.token, server.clock, server.firmware = store, token, clock, firmware
+        server.store, server.token, server.clock, server.firmware, server.name = store, token, clock, firmware, name
     return pair
 
 
@@ -190,6 +192,7 @@ def main():
         ("127.0.0.1", int(os.environ.get("PLANT_UI_PORT", "8380"))),
         ("127.0.0.1", int(os.environ.get("PLANT_INGEST_PORT", "8381"))),
         firmware=Path(os.environ.get("PLANT_FIRMWARE_DIR", "firmware")),
+        name=os.environ.get("PLANT_NAME", "Plant"),
     )
     threading.Thread(target=ingest.serve_forever, daemon=True).start()
     ui.serve_forever()
