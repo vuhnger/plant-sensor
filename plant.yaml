@@ -38,7 +38,7 @@ update:
     id: firmware
     name: Firmware
     source: !secret plant_firmware_source
-    update_interval: 1h
+    update_interval: 1min
     on_update_available:
       - update.perform: firmware
 

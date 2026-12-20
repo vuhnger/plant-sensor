@@ -142,7 +142,7 @@ class PlantConfig(unittest.TestCase):
         self.assertEqual(update["source"], read_secret("plant_firmware_source"))
         self.assertNotIn(read_secret("plant_firmware_source"), CONFIG.read_text())
         self.assertEqual(config["esphome"]["project"]["version"], "${version}")
-        self.assertEqual(update["update_interval"], "1h")
+        self.assertEqual(update["update_interval"], "1min")
         self.assertIn("update.perform", json.dumps(update["on_update_available"]))
 
     def test_led(self):
