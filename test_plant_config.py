@@ -185,7 +185,9 @@ class PlantConfig(unittest.TestCase):
         [post] = list(collect_http_posts(script["then"]))
         self.assertEqual(post["url"], read_secret("plant_ingest_url"))
         self.assertEqual(post["request_headers"]["Authorization"], read_secret("plant_ingest_auth"))
-        self.assertIn('root["moisture"] = id(soil_moisture).state;', post["json"])
+        for fragment in ['root["moisture"] = nullptr;', 'root["voltage"] = id(soil_voltage);', 'root["spread"] = id(soil_spread);']:
+            with self.subTest(fragment):
+                self.assertIn(fragment, post["json"])
 
 
 if __name__ == "__main__":
