@@ -127,6 +127,13 @@ class ServerTest(unittest.TestCase):
             ("nan", b'{"moisture": NaN}', 400),
             ("bool", {"moisture": True}, 400),
             ("valid", {"moisture": 42.5}, 204),
+            ("with sensor", {"moisture": 42.5, "voltage": 1.6, "spread": 0.02}, 204),
+            ("no reading", {"moisture": None, "voltage": 0.4, "spread": 1.2}, 204),
+            ("text voltage", {"moisture": 50, "voltage": "1.6"}, 400),
+            ("high voltage", {"moisture": 50, "voltage": 9}, 400),
+            ("negative spread", {"moisture": 50, "spread": -0.1}, 400),
+            ("null voltage", {"moisture": 50, "voltage": None}, 204),
+            ("list", [50], 400),
         ]
         for name, body, status in cases:
             with self.subTest(name):
@@ -164,6 +171,16 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(state["readAt"], 1_000_000.0 - HOUR)
         self.assertEqual(state["wateredAt"], 1_000_000.0 - DAY)
         self.assertEqual([point[1] for point in state["history"]], [25, 85, 72])
+
+    def test_state_sensor(self):
+        self.send(self.ingest, "/readings", "POST", {"moisture": 55, "voltage": 1.5, "spread": 0.03}, self.TOKEN)
+        self.clock[0] += 60
+        self.send(self.ingest, "/readings", "POST", {"moisture": None, "voltage": 0.4, "spread": 1.2}, self.TOKEN)
+        _, body = self.send(self.ui, "/api/state")
+        state = json.loads(body)
+        self.assertEqual(state["moisture"], 55)
+        self.assertEqual(len(state["history"]), 1)
+        self.assertEqual(state["sensor"], {"at": self.clock[0], "voltage": 0.4, "spread": 1.2})
 
     def test_state_window(self):
         for offset, moisture in [(-8 * DAY, 10), (-HOUR, 70)]:

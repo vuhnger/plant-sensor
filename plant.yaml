@@ -42,19 +42,27 @@ update:
     on_update_available:
       - update.perform: firmware
 
+globals:
+  - id: soil_voltage
+    type: float
+    initial_value: "NAN"
+  - id: soil_spread
+    type: float
+    initial_value: "NAN"
+
 script:
   - id: upload_reading
     then:
-      - if:
-          condition:
-            lambda: "return !isnan(id(soil_moisture).state);"
-          then:
-            - http_request.post:
-                url: !secret plant_ingest_url
-                request_headers:
-                  Authorization: !secret plant_ingest_auth
-                json: !lambda |-
-                  root["moisture"] = id(soil_moisture).state;
+      - http_request.post:
+          url: !secret plant_ingest_url
+          request_headers:
+            Authorization: !secret plant_ingest_auth
+          json: !lambda |-
+            float moisture = id(soil_moisture).state;
+            if (isnan(moisture)) root["moisture"] = nullptr;
+            else root["moisture"] = moisture;
+            root["voltage"] = id(soil_voltage);
+            root["spread"] = id(soil_spread);
 
 interval:
   - interval: 1min
@@ -71,9 +79,7 @@ sensor:
     unit_of_measurement: "%"
     accuracy_decimals: 0
     on_raw_value:
-      - logger.log:
-          format: "Soil sensor voltage: %.3f V"
-          args: [x]
+      - lambda: "id(soil_voltage) = x;"
     filters:
       - lambda: |-
           static std::vector<float> window;
@@ -81,6 +87,7 @@ sensor:
           if (window.size() < 10) return {};
           auto [low, high] = std::minmax_element(window.begin(), window.end());
           float spread = *high - *low;
+          id(soil_spread) = spread;
           std::nth_element(window.begin(), window.begin() + 5, window.end());
           float middle = window[5];
           window.clear();

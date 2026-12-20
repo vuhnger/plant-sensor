@@ -85,7 +85,7 @@ class Store:
             return self.db.execute("SELECT at, moisture FROM readings WHERE at >= ? ORDER BY at", (at,)).fetchall()
 
 
-def state(store, now):
+def state(store, now, sensor=None):
     readings = store.since(now - HISTORY_SECONDS)
     read_at, moisture = readings[-1] if readings else (None, None)
     age = now - read_at if read_at is not None else None
@@ -97,20 +97,29 @@ def state(store, now):
         "thirstyAt": thirsty_at(readings),
         "now": now,
         "history": buckets(readings),
+        "sensor": dict(sensor) if sensor else None,
     }
 
 
-def parse_moisture(body):
+def number(value, low, high):
+    return type(value) in (int, float) and low <= value <= high
+
+
+def parse_reading(body):
     def reject(constant):
         raise ValueError(constant)
 
     try:
-        value = json.loads(body, parse_constant=reject)["moisture"]
+        data = json.loads(body, parse_constant=reject)
+        moisture = data["moisture"]
+        sensor = {key: data[key] for key in ("voltage", "spread") if data.get(key) is not None}
     except (ValueError, KeyError, TypeError):
         return None
-    if type(value) not in (int, float) or not 0 <= value <= 100:
+    if moisture is not None and not number(moisture, 0, 100):
         return None
-    return float(value)
+    if not all(number(value, 0, 5) for value in sensor.values()):
+        return None
+    return moisture, sensor
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -138,7 +147,7 @@ class PageHandler(Handler):
             page = PAGE.read_text().replace("{{name}}", html.escape(self.server.name))
             self.reply(HTTPStatus.OK, page.encode(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
-            body = json.dumps(state(self.server.store, self.server.clock())).encode()
+            body = json.dumps(state(self.server.store, self.server.clock(), self.server.sensor)).encode()
             self.reply(HTTPStatus.OK, body)
         else:
             self.reply(HTTPStatus.NOT_FOUND)
@@ -178,17 +187,24 @@ class IngestHandler(Handler):
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY_BYTES:
             return self.reply(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-        moisture = parse_moisture(self.rfile.read(length))
-        if moisture is None:
+        reading = parse_reading(self.rfile.read(length))
+        if reading is None:
             return self.reply(HTTPStatus.BAD_REQUEST)
-        self.server.store.add(self.server.clock(), moisture)
+        moisture, sensor = reading
+        now = self.server.clock()
+        if moisture is not None:
+            self.server.store.add(now, float(moisture))
+        self.server.sensor.clear()
+        self.server.sensor.update(at=now, **sensor)
         self.reply(HTTPStatus.NO_CONTENT)
 
 
 def servers(store, token, ui_address, ingest_address, clock=time.time, firmware=Path("firmware"), name="Plant"):
     pair = ThreadingHTTPServer(ui_address, PageHandler), ThreadingHTTPServer(ingest_address, IngestHandler)
+    sensor = {}
     for server in pair:
         server.store, server.token, server.clock, server.firmware, server.name = store, token, clock, firmware, name
+        server.sensor = sensor
     return pair
 
 
