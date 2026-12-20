@@ -89,7 +89,7 @@ class PlantConfig(unittest.TestCase):
         self.assertEqual(float(wet_soil["threshold"]["upper"]), 60.0)
         self.assertEqual(float(wet_soil["threshold"]["lower"]), 30.0)
         for trigger in ("on_press", "on_release", "on_state"):
-            self.assertNotIn(trigger, wet_soil, f"{trigger} would also fire on boot")
+            self.assertEqual(list(collect_http_posts(wet_soil.get(trigger, []))), [], f"{trigger} would also alert on boot")
 
         automation = wet_soil["on_state_change"]
         self.assertIn(
@@ -145,6 +145,14 @@ class PlantConfig(unittest.TestCase):
         self.assertEqual(update["update_interval"], "1h")
         self.assertIn("update.perform", json.dumps(update["on_update_available"]))
 
+    def test_led(self):
+        config = load_config()
+        [led] = [entry for entry in config.get("output", []) if entry.get("id") == "led"]
+        self.assertEqual((led["platform"], led["pin"]), ("gpio", "GPIO2"))
+        [wet] = components_of(config, "binary_sensor", "analog_threshold")
+        self.assertEqual(wet["on_release"], [{"output.turn_on": "led"}])
+        self.assertEqual(wet["on_press"], [{"output.turn_off": "led"}])
+
     def test_debounce(self):
         config = load_config()
         [wet_soil] = components_of(config, "binary_sensor", "analog_threshold")
@@ -165,8 +173,8 @@ class PlantConfig(unittest.TestCase):
 
     def test_ingest(self):
         config = load_config()
-        intervals = [entry for entry in config.get("interval", []) if entry.get("interval") == "15min"]
-        self.assertEqual(len(intervals), 1, "expected one 15min reading upload")
+        intervals = [entry for entry in config.get("interval", []) if entry.get("interval") == "1min"]
+        self.assertEqual(len(intervals), 1, "expected one 1min reading upload")
         self.assertIn("upload_reading", json.dumps(intervals[0]["then"]))
         boot = json.dumps(config["esphome"]["on_boot"])
         self.assertIn("upload_reading", boot)
